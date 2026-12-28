@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>數位影像處理小程式｜期末作業</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --accent: #38bdf8;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      line-height: 1.5;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    header h1 { color: var(--accent); font-size: 1.8rem; margin-bottom: 6px; }
+    header p { color: var(--muted); font-size: 0.95rem; }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 900px) {
+      .container { grid-template-columns: 1fr; }
+    }
+
+    .panel, .canvas-box {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 18px;
+      border: 1px solid #334155;
+    }
+    .control-group { margin-bottom: 16px; }
+    .control-group label {
+      display: block;
+      font-size: 0.9rem;
+      margin-bottom: 6px;
+      color: #cbd5e1;
+    }
+    input[type="file"], select, button {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    button {
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: bold;
+      border: none;
+      cursor: pointer;
+      margin-top: 8px;
+      transition: opacity 0.2s;
+    }
+    button:hover { opacity: 0.9; }
+    button.secondary {
+      background: #334155;
+      color: var(--text);
+    }
+
+    .preview-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 650px) {
+      .preview-grid { grid-template-columns: 1fr; }
+    }
+    .canvas-box h3 {
+      font-size: 1rem;
+      margin-bottom: 10px;
+      color: var(--accent);
+    }
+    canvas {
+      width: 100%;
+      height: auto;
+      background: #020617;
+      border-radius: 8px;
+      display: block;
+    }
+    #histCanvas { height: 180px; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>數位影像處理小程式</h1>
+    <p>純前端 HTML5 Canvas 即時運算｜支援濾鏡、邊緣偵測、亮度對比與 RGB 直方圖</p>
+  </header>
+
+  <div class="container">
+    <!-- 左側控制面板 -->
+    <aside class="panel">
+      <div class="control-group">
+        <label for="upload">1. 上傳圖片</label>
+        <input type="file" id="upload" accept="image/*" />
+      </div>
+
+      <div class="control-group">
+        <label for="filter">2. 選擇濾鏡 / 演算法</label>
+        <select id="filter">
+          <option value="none">原圖 (Original)</option>
+          <option value="grayscale">灰階 (Grayscale)</option>
+          <option value="invert">負片 (Invert)</option>
+          <option value="sepia">懷舊 (Sepia)</option>
+          <option value="threshold">二值化 (Threshold)</option>
+          <option value="blur">均值模糊 (Box Blur)</option>
+          <option value="sharpen">銳化 (Sharpen)</option>
+          <option value="sobel">Sobel 邊緣偵測</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="brightness">亮度：<span id="bVal">0</span></label>
+        <input type="range" id="brightness" min="-100" max="100" value="0" />
+      </div>
+
+      <div class="control-group">
+        <label for="contrast">對比度：<span id="cVal">100</span>%</label>
+        <input type="range" id="contrast" min="50" max="200" value="100" />
+      </div>
+
+      <div class="control-group">
+        <label for="threshVal">二值化門檻：<span id="tVal">128</span></label>
+        <input type="range" id="threshVal" min="0" max="255" value="128" />
+      </div>
+
+      <button id="downloadBtn">下載處理後圖片</button>
+      <button id="resetBtn" class="secondary">重設參數</button>
+    </aside>
+
+    <!-- 右側顯示區 -->
+    <main>
+      <div class="preview-grid">
+        <div class="canvas-box">
+          <h3>原始影像</h3>
+          <canvas id="srcCanvas"></canvas>
+        </div>
+        <div class="canvas-box">
+          <h3>處理後影像</h3>
+          <canvas id="dstCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="canvas-box">
+        <h3>處理後 RGB 直方圖</h3>
+        <canvas id="histCanvas" width="600" height="180"></canvas>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const upload = document.getElementById('upload');
+    const filterEl = document.getElementById('filter');
+    const brightnessEl = document.getElementById('brightness');
+    const contrastEl = document.getElementById('contrast');
+    const threshEl = document.getElementById('threshVal');
+    const bVal = document.getElementById('bVal');
+    const cVal = document.getElementById('cVal');
+    const tVal = document.getElementById('tVal');
+
+    const srcCanvas = document.getElementById('srcCanvas');
+    const dstCanvas = document.getElementById('dstCanvas');
+    const histCanvas = document.getElementById('histCanvas');
+    const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+    const dstCtx = dstCanvas.getContext('2d', { willReadFrequently: true });
+    const histCtx = histCanvas.getContext('2d');
+
+    let originalImageData = null;
+
+    upload.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 600;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        srcCanvas.width = dstCanvas.width = Math.round(img.width * scale);
+        srcCanvas.height = dstCanvas.height = Math.round(img.height * scale);
+        srcCtx.drawImage(img, 0, 0, srcCanvas.width, srcCanvas.height);
+        originalImageData = srcCtx.getImageData(0, 0, srcCanvas.width, srcCanvas.height);
+        processImage();
+      };
+      img.src = URL.createObjectURL(file);
+    });
+
+    [filterEl, brightnessEl, contrastEl, threshEl].forEach(el => {
+      el.addEventListener('input', () => {
+        bVal.textContent = brightnessEl.value;
+        cVal.textContent = contrastEl.value;
+        tVal.textContent = threshEl.value;
+        processImage();
+      });
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      filterEl.value = 'none';
+      brightnessEl.value = 0;
+      contrastEl.value = 100;
+      threshEl.value = 128;
+      bVal.textContent = '0';
+      cVal.textContent = '100';
+      tVal.textContent = '128';
+      processImage();
+    });
+
+    document.getElementById('downloadBtn').addEventListener('click', () => {
+      if (!originalImageData) return;
+      const link = document.createElement('a');
+      link.download = 'processed-image.png';
+      link.href = dstCanvas.toDataURL('image/png');
+      link.click();
+    });
+
+    function clamp(v) {
+      return v < 0 ? 0 : (v > 255 ? 255 : v);
+    }
+
+    function processImage() {
+      if (!originalImageData) return;
+      const w = originalImageData.width;
+      const h = originalImageData.height;
+      const src = originalImageData.data;
+      const out = dstCtx.createImageData(w, h);
+      const dst = out.data;
+
+      const brightness = parseInt(brightnessEl.value, 10);
+      const contrast = parseInt(contrastEl.value, 10) / 100;
+      const thresh = parseInt(threshEl.value, 10);
+      const mode = filterEl.value;
+
+      // 先套用亮度與對比
+      const temp = new Uint8ClampedArray(src.length);
+      for (let i = 0; i < src.length; i += 4) {
+        temp[i]     = clamp((src[i]     - 128) * contrast + 128 + brightness);
+        temp[i + 1] = clamp((src[i + 1] - 128) * contrast + 128 + brightness);
+        temp[i + 2] = clamp((src[i + 2] - 128) * contrast + 128 + brightness);
+        temp[i + 3] = src[i + 3];
+      }
+
+      if (mode === 'blur' || mode === 'sharpen') {
+        const kernel = mode === 'blur'
+          ? [1/9,1/9,1/9, 1/9,1/9,1/9, 1/9,1/9,1/9]
+          : [0,-1,0, -1,5,-1, 0,-1,0];
+        applyConvolution(temp, dst, w, h, kernel);
+      } else if (mode === 'sobel') {
+        applySobel(temp, dst, w, h);
+      } else {
+        for (let i = 0; i < temp.length; i += 4) {
+          let r = temp[i], g = temp[i + 1], b = temp[i + 2];
+          if (mode === 'grayscale') {
+            const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+            r = g = b = gray;
+          } else if (mode === 'invert') {
+            r = 255 - r; g = 255 - g; b = 255 - b;
+          } else if (mode === 'sepia') {
+            const nr = 0.393 * r + 0.769 * g + 0.189 * b;
+            const ng = 0.349 * r + 0.686 * g + 0.168 * b;
+            const nb = 0.272 * r + 0.534 * g + 0.131 * b;
+            r = nr; g = ng; b = nb;
+          } else if (mode === 'threshold') {
+            const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+            const val = gray >= thresh ? 255 : 0;
+            r = g = b = val;
+          }
+          dst[i] = clamp(r);
+          dst[i + 1] = clamp(g);
+          dst[i + 2] = clamp(b);
+          dst[i + 3] = 255;
+        }
+      }
+
+      dstCtx.putImageData(out, 0, 0);
+      drawHistogram(dst);
+    }
+
+    function applyConvolution(src, dst, w, h, kernel) {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let r = 0, g = 0, b = 0;
+          for (let ky = -1; ky <= 1; ky++) {
+            for (let kx = -1; kx <= 1; kx++) {
+              const px = Math.min(w - 1, Math.max(0, x + kx));
+              const py = Math.min(h - 1, Math.max(0, y + ky));
+              const idx = (py * w + px) * 4;
+              const weight = kernel[(ky + 1) * 3 + (kx + 1)];
+              r += src[idx] * weight;
+              g += src[idx + 1] * weight;
+              b += src[idx + 2] * weight;
+            }
+          }
+          const i = (y * w + x) * 4;
+          dst[i] = clamp(r);
+          dst[i + 1] = clamp(g);
+          dst[i + 2] = clamp(b);
+          dst[i + 3] = 255;
+        }
+      }
+    }
+
+    function applySobel(src, dst, w, h) {
+      const gx = [-1,0,1, -2,0,2, -1,0,1];
+      const gy = [-1,-2,-1, 0,0,0, 1,2,1];
+      const gray = new Float32Array(w * h);
+      for (let i = 0; i < w * h; i++) {
+        gray[i] = 0.299 * src[i*4] + 0.587 * src[i*4+1] + 0.114 * src[i*4+2];
+      }
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let sx = 0, sy = 0;
+          for (let ky = -1; ky <= 1; ky++) {
+            for (let kx = -1; kx <= 1; kx++) {
+              const px = Math.min(w - 1, Math.max(0, x + kx));
+              const py = Math.min(h - 1, Math.max(0, y + ky));
+              const val = gray[py * w + px];
+              const kIdx = (ky + 1) * 3 + (kx + 1);
+              sx += val * gx[kIdx];
+              sy += val * gy[kIdx];
+            }
+          }
+          const mag = clamp(Math.sqrt(sx * sx + sy * sy));
+          const i = (y * w + x) * 4;
+          dst[i] = dst[i + 1] = dst[i + 2] = mag;
+          dst[i + 3] = 255;
+        }
+      }
+    }
+
+    function drawHistogram(data) {
+      const rHist = new Array(256).fill(0);
+      const gHist = new Array(256).fill(0);
+      const bHist = new Array(256).fill(0);
+      for (let i = 0; i < data.length; i += 4) {
+        rHist[data[i]]++;
+        gHist[data[i + 1]]++;
+        bHist[data[i + 2]]++;
+      }
+      const maxVal = Math.max(...rHist, ...gHist, ...bHist, 1);
+      const cw = histCanvas.width;
+      const ch = histCanvas.height;
+      histCtx.clearRect(0, 0, cw, ch);
+
+      const drawLine = (hist, color) => {
+        histCtx.beginPath();
+        histCtx.strokeStyle = color;
+        histCtx.lineWidth = 1.5;
+        for (let i = 0; i < 256; i++) {
+          const x = (i / 255) * cw;
+          const y = ch - (hist[i] / maxVal) * (ch - 10);
+          if (i === 0) histCtx.moveTo(x, y);
+          else histCtx.lineTo(x, y);
+        }
+        histCtx.stroke();
+      };
+      drawLine(rHist, 'rgba(248, 113, 113, 0.9)');
+      drawLine(gHist, 'rgba(74, 222, 128, 0.9)');
+      drawLine(bHist, 'rgba(56, 189, 248, 0.9)');
+    }
+  </script>
+</body>
+</html>
